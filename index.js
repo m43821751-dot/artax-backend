@@ -17,9 +17,7 @@ module.exports = async function (req, res) {
   }
 
   const callerId = req.variables?.APPWRITE_FUNCTION_USER_ID;
-  if (!callerId) {
-    return res.json({ error: 'Unauthorized: No session found' }, 401);
-  }
+  if (!callerId) return res.json({ error: 'Unauthorized' }, 401);
 
   try {
     let callerDoc;
@@ -29,28 +27,29 @@ module.exports = async function (req, res) {
       return res.json({ error: 'Forbidden: User profile not found' }, 403);
     }
 
-    if (callerDoc.role !== 'admin') {
-      return res.json({ error: 'Forbidden: Admin access required' }, 403);
-    }
+    if (callerDoc.role !== 'admin') return res.json({ error: 'Forbidden: Admin access required' }, 403);
 
     const { action, email, password, userId } = payload;
 
     if (action === 'createUser') {
-      if (!email || !password) return res.json({ error: 'Email and password required' }, 400);
+      if (!email || !password) return res.json({ error: 'Email/Password required' }, 400);
       const newUser = await users.create(ID.unique(), email, undefined, password, email.split('@')[0]);
-      await databases.createDocument('artax_db', 'User', newUser.$id, {
-        isActive: true,
-        role: 'customer'
-      });
+      await databases.createDocument('artax_db', 'User', newUser.$id, { isActive: true, role: 'customer' });
       return res.json({ success: true, userId: newUser.$id });
     }
 
     if (action === 'toggleUser') {
       if (!userId) return res.json({ error: 'UserId required' }, 400);
       const doc = await databases.getDocument('artax_db', 'User', userId);
-      const newStatus = !doc.isActive;
-      await databases.updateDocument('artax_db', 'User', userId, { isActive: newStatus });
-      return res.json({ success: true, isActive: newStatus });
+      await databases.updateDocument('artax_db', 'User', userId, { isActive: !doc.isActive });
+      return res.json({ success: true });
+    }
+
+    if (action === 'deleteUser') {
+      if (!userId) return res.json({ error: 'UserId required' }, 400);
+      await databases.deleteDocument('artax_db', 'User', userId);
+      await users.delete(userId);
+      return res.json({ success: true });
     }
 
     if (action === 'getAllUsers') {
