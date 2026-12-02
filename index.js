@@ -22,7 +22,7 @@ module.exports = async function (req, res) {
   try {
     let callerDoc;
     try {
-      callerDoc = await databases.getDocument('artax_db', 'User', callerId);
+      callerDoc = await databases.getDocument('6b0d839a00130119e55e', 'User', callerId);
     } catch (e) {
       return res.json({ error: 'Forbidden: User profile not found' }, 403);
     }
@@ -34,26 +34,26 @@ module.exports = async function (req, res) {
     if (action === 'createUser') {
       if (!email || !password) return res.json({ error: 'Email/Password required' }, 400);
       const newUser = await users.create(ID.unique(), email, undefined, password, email.split('@')[0]);
-      await databases.createDocument('artax_db', 'User', newUser.$id, { isActive: true, role: 'customer' });
+      await databases.createDocument('6b0d839a00130119e55e', 'User', newUser.$id, { isActive: true, role: 'customer' });
       return res.json({ success: true, userId: newUser.$id });
     }
 
     if (action === 'toggleUser') {
       if (!userId) return res.json({ error: 'UserId required' }, 400);
-      const doc = await databases.getDocument('artax_db', 'User', userId);
-      await databases.updateDocument('artax_db', 'User', userId, { isActive: !doc.isActive });
+      const doc = await databases.getDocument('6b0d839a00130119e55e', 'User', userId);
+      await databases.updateDocument('6b0d839a00130119e55e', 'User', userId, { isActive: !doc.isActive });
       return res.json({ success: true });
     }
 
     if (action === 'deleteUser') {
       if (!userId) return res.json({ error: 'UserId required' }, 400);
-      await databases.deleteDocument('artax_db', 'User', userId);
+      await databases.deleteDocument('6b0d839a00130119e55e', 'User', userId);
       await users.delete(userId);
       return res.json({ success: true });
     }
 
     if (action === 'getAllUsers') {
-      const allDocs = await databases.listDocuments('artax_db', 'User', [Query.limit(100)]);
+      const allDocs = await databases.listDocuments('6b0d839a00130119e55e', 'User', [Query.limit(100)]);
       return res.json({ success: true, users: allDocs.documents });
     }
 
