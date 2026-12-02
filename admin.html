@@ -17,30 +17,13 @@
         
         let allUsers = []; 
 
-        // چک کردن وضعیت لاگین هنگام باز شدن صفحه
-        window.onload = async () => {
-            try {
-                const session = await account.get();
-                const userDoc = await databases.getDocument('6b0d839a00130119e55e', 'User', session.$id);
-                if (userDoc.role === 'admin') {
-                    document.getElementById('loginSection').style.display = 'none';
-                    document.getElementById('dashboardSection').style.display = 'block';
-                    loadUsers();
-                } else {
-                    await account.deleteSession('current');
-                }
-            } catch (e) {
-                // اگر لاگین نبود، در صفحه لاگین بماند
-            }
-        };
-
         window.login = async () => {
             const btn = document.getElementById('loginBtn');
             btn.innerText = 'در حال ورود...';
             const email = document.getElementById('loginEmail').value;
             const password = document.getElementById('loginPassword').value;
             try {
-                // پاک کردن لاگین قبلی برای جلوگیری از خطا
+                // 🔥 پاک کردن سشن قبلی برای جلوگیری از خطا
                 try { await account.deleteSession('current'); } catch (e) {}
                 
                 const session = await account.createEmailPasswordSession(email, password);
