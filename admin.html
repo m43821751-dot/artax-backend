@@ -1,64 +1,228 @@
-const { Client, Users, Databases, ID, Query } = require('node-appwrite');
+<!DOCTYPE html>
+<html lang="fa" dir="rtl">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0">
+    <title>پنل مدیریت ARTAX</title>
+    <script type="module">
+        import { Client, Account, Databases, Functions } from 'https://cdn.jsdelivr.net/npm/appwrite@14.0.1/+esm';
 
-module.exports = async function (req, res) {
-  const client = new Client()
-    .setEndpoint(process.env.APPWRITE_FUNCTION_API_ENDPOINT)
-    .setProject(process.env.APPWRITE_FUNCTION_PROJECT_ID)
-    .setKey(process.env.ARTX_API_KEY);
+        const client = new Client()
+            .setEndpoint('https://fra.cloud.appwrite.io/v1')
+            .setProject('6b0d824a0000a76ae06e');
 
-  const users = new Users(client);
-  const databases = new Databases(client);
+        const account = new Account(client);
+        const databases = new Databases(client);
+        const functions = new Functions(client);
+        
+        let allUsers = []; 
 
-  let payload = {};
-  try {
-    payload = typeof req.body === 'string' ? JSON.parse(req.body) : req.body || {};
-  } catch (e) {
-    return res.json({ error: 'Invalid JSON' }, 400);
-  }
+        window.login = async () => {
+            const btn = document.getElementById('loginBtn');
+            btn.innerText = 'در حال ورود...';
+            const email = document.getElementById('loginEmail').value;
+            const password = document.getElementById('loginPassword').value;
+            try {
+                const session = await account.createEmailPasswordSession(email, password);
+                const userDoc = await databases.getDocument('6b0d839a00130119e55e', 'User', session.userId);
+                
+                if (userDoc.role !== 'admin') {
+                    await account.deleteSession('current');
+                    showToast('شما دسترسی مدیریتی ندارید.', 'error');
+                    btn.innerText = 'ورود به سیستم';
+                    return;
+                }
+                
+                document.getElementById('loginSection').style.display = 'none';
+                document.getElementById('dashboardSection').style.display = 'block';
+                loadUsers();
+            } catch (error) {
+                showToast('خطا در ورود: ' + error.message, 'error');
+                btn.innerText = 'ورود به سیستم';
+            }
+        };
 
-  const callerId = req.variables?.APPWRITE_FUNCTION_USER_ID;
-  if (!callerId) return res.json({ error: 'Unauthorized' }, 401);
+        window.loadUsers = async () => {
+            const listDiv = document.getElementById('userList');
+            listDiv.innerHTML = '<div class="loading">در حال دریافت لیست...</div>';
+            try {
+                const execution = await functions.createExecution('6b0ed5b70014b926dd9d', JSON.stringify({ action: 'getAllUsers' }));
+                const result = JSON.parse(execution.responseBody);
+                if (!result.success) throw new Error(result.error);
+                
+                allUsers = result.users;
+                renderUsers(allUsers);
+            } catch (error) {
+                listDiv.innerHTML = `<div class="error">خطا: ${error.message}</div>`;
+            }
+        };
 
-  try {
-    let callerDoc;
-    try {
-      callerDoc = await databases.getDocument('6b0d839a00130119e55e', 'User', callerId);
-    } catch (e) {
-      return res.json({ error: 'Forbidden: User profile not found' }, 403);
-    }
+        window.renderUsers = (users) => {
+            const listDiv = document.getElementById('userList');
+            if (users.length === 0) {
+                listDiv.innerHTML = '<div class="empty">هیچ کاربری یافت نشد.</div>';
+                return;
+            }
+            
+            listDiv.innerHTML = '';
+            users.forEach(user => {
+                const statusClass = user.isActive ? 'status-active' : 'status-inactive';
+                const statusText = user.isActive ? 'فعال' : 'غیرفعال';
+                const btnText = user.isActive ? 'غیرفعال کردن' : 'فعال کردن';
+                const btnClass = user.isActive ? 'btn-danger' : 'btn-success';
+                
+                const uniqueLink = `https://m43821751-dot.github.io/artax-backend/ARTAX_PRO_FINAL.html?uid=${user.$id}`;
 
-    if (callerDoc.role !== 'admin') return res.json({ error: 'Forbidden: Admin access required' }, 403);
+                listDiv.innerHTML += `
+                    <div class="user-card">
+                        <div class="user-info">
+                            <strong>${user.email || user.$id}</strong>
+                            <span class="status ${statusClass}">${statusText}</span>
+                        </div>
+                        <div class="user-actions">
+                            <button class="btn ${btnClass}" onclick="toggleUser('${user.$id}')">${btnText}</button>
+                            <button class="btn btn-copy" onclick="copyLink('${uniqueLink}')">کپی لینک</button>
+                            <button class="btn btn-delete" onclick="deleteUser('${user.$id}')">حذف</button>
+                        </div>
+                    </div>
+                `;
+            });
+        };
 
-    const { action, email, password, userId } = payload;
+        window.searchUsers = () => {
+            const query = document.getElementById('searchInput').value.toLowerCase();
+            const filtered = allUsers.filter(u => (u.email || u.$id).toLowerCase().includes(query));
+            renderUsers(filtered);
+        };
 
-    if (action === 'createUser') {
-      if (!email || !password) return res.json({ error: 'Email/Password required' }, 400);
-      const newUser = await users.create(ID.unique(), email, undefined, password, email.split('@')[0]);
-      await databases.createDocument('6b0d839a00130119e55e', 'User', newUser.$id, { isActive: true, role: 'customer' });
-      return res.json({ success: true, userId: newUser.$id });
-    }
+        window.createUser = async () => {
+            const email = document.getElementById('newEmail').value;
+            const password = document.getElementById('newPassword').value;
+            if(!email || !password) return showToast('ایمیل و رمز عبور الزامی است', 'error');
+            
+            const btn = document.getElementById('createBtn');
+            btn.innerText = 'در حال ساخت...';
+            
+            try {
+                const execution = await functions.createExecution('6b0ed5b70014b926dd9d', JSON.stringify({ action: 'createUser', email, password }));
+                const result = JSON.parse(execution.responseBody);
+                if (result.success) {
+                    showToast('کاربر با موفقیت ساخته شد!', 'success');
+                    document.getElementById('newEmail').value = '';
+                    document.getElementById('newPassword').value = '';
+                    loadUsers();
+                } else {
+                    showToast('خطا: ' + result.error, 'error');
+                }
+            } catch (error) {
+                showToast('خطا در ارتباط با سرور', 'error');
+            }
+            btn.innerText = 'ساخت کاربر جدید';
+        };
 
-    if (action === 'toggleUser') {
-      if (!userId) return res.json({ error: 'UserId required' }, 400);
-      const doc = await databases.getDocument('6b0d839a00130119e55e', 'User', userId);
-      await databases.updateDocument('6b0d839a00130119e55e', 'User', userId, { isActive: !doc.isActive });
-      return res.json({ success: true });
-    }
+        window.toggleUser = async (userId) => {
+            try {
+                const execution = await functions.createExecution('6b0ed5b70014b926dd9d', JSON.stringify({ action: 'toggleUser', userId }));
+                const result = JSON.parse(execution.responseBody);
+                if (result.success) {
+                    loadUsers();
+                } else {
+                    showToast('خطا: ' + result.error, 'error');
+                }
+            } catch (error) {
+                showToast('خطا در ارتباط با سرور', 'error');
+            }
+        };
 
-    if (action === 'deleteUser') {
-      if (!userId) return res.json({ error: 'UserId required' }, 400);
-      await databases.deleteDocument('6b0d839a00130119e55e', 'User', userId);
-      await users.delete(userId);
-      return res.json({ success: true });
-    }
+        window.deleteUser = async (userId) => {
+            if (!confirm('آیا از حذف کامل این کاربر مطمئن هستید؟ این عمل غیرقابل بازگشت است.')) return;
+            try {
+                const execution = await functions.createExecution('6b0ed5b70014b926dd9d', JSON.stringify({ action: 'deleteUser', userId }));
+                const result = JSON.parse(execution.responseBody);
+                if (result.success) {
+                    showToast('کاربر حذف شد', 'success');
+                    loadUsers();
+                } else {
+                    showToast('خطا: ' + result.error, 'error');
+                }
+            } catch (error) {
+                showToast('خطا در ارتباط با سرور', 'error');
+            }
+        };
 
-    if (action === 'getAllUsers') {
-      const allDocs = await databases.listDocuments('6b0d839a00130119e55e', 'User', [Query.limit(100)]);
-      return res.json({ success: true, users: allDocs.documents });
-    }
+        window.copyLink = (text) => {
+            navigator.clipboard.writeText(text).then(() => {
+                showToast('لینک اختصاصی کپی شد!', 'success');
+            }).catch(() => {
+                showToast('خطا در کپی لینک', 'error');
+            });
+        };
 
-    return res.json({ error: 'Unknown action' }, 400);
-  } catch (e) {
-    return res.json({ error: e.message }, 500);
-  }
-};
+        window.showToast = (message, type) => {
+            const toast = document.getElementById('toast');
+            toast.innerText = message;
+            toast.className = `toast show ${type}`;
+            setTimeout(() => { toast.className = toast.className.replace('show', ''); }, 3000);
+        };
+    </script>
+    <style>
+        @import url('https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;700&display=swap');
+        * { box-sizing: border-box; font-family: 'Vazirmatn', Tahoma, sans-serif; }
+        body { background: #12121a; color: #fff; margin: 0; padding: 20px; min-height: 100vh; }
+        .container { max-width: 600px; margin: 0 auto; }
+        .card { background: #1e1e28; padding: 20px; border-radius: 12px; margin-bottom: 20px; box-shadow: 0 4px 15px rgba(0,0,0,0.3); border: 1px solid #2a2a35; }
+        h2, h3 { text-align: center; margin-top: 0; color: #fff; }
+        input { width: 100%; padding: 12px; margin: 8px 0; border-radius: 8px; border: 1px solid #3a3a45; background: #12121a; color: #fff; font-size: 14px; transition: 0.3s; }
+        input:focus { outline: none; border-color: #ff0055; }
+        .btn-main { width: 100%; padding: 12px; border-radius: 8px; border: none; background: #ff0055; color: #fff; font-weight: bold; font-size: 16px; cursor: pointer; transition: 0.3s; margin-top: 10px; }
+        .btn-main:hover { background: #e0004b; }
+        .search-box { margin-bottom: 15px; }
+        .user-card { background: #2a2a35; padding: 15px; border-radius: 10px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 10px; }
+        .user-info { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #3a3a45; padding-bottom: 10px; }
+        .user-info strong { font-size: 14px; direction: ltr; text-align: left; }
+        .status { font-size: 12px; padding: 3px 8px; border-radius: 20px; }
+        .status-active { background: rgba(76, 217, 100, 0.2); color: #4cd964; }
+        .status-inactive { background: rgba(255, 59, 48, 0.2); color: #ff3b30; }
+        .user-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+        .btn { padding: 8px 12px; border-radius: 6px; border: none; font-size: 12px; cursor: pointer; transition: 0.3s; flex: 1; }
+        .btn-success { background: #4cd964; color: #000; }
+        .btn-danger { background: #ff3b30; color: #fff; }
+        .btn-copy { background: #007aff; color: #fff; }
+        .btn-delete { background: #3a3a45; color: #ff3b30; }
+        .btn:hover { opacity: 0.8; }
+        .loading, .empty, .error { text-align: center; padding: 20px; color: #888; }
+        .error { color: #ff3b30; }
+        .toast { visibility: hidden; min-width: 250px; background-color: #333; color: #fff; text-align: center; border-radius: 8px; padding: 15px; position: fixed; z-index: 1000; left: 50%; bottom: 30px; transform: translateX(-50%); font-size: 14px; opacity: 0; transition: opacity 0.3s, bottom 0.3s; }
+        .toast.show { visibility: visible; opacity: 1; bottom: 50px; }
+        .toast.success { background-color: #4cd964; color: #000; }
+        .toast.error { background-color: #ff3b30; }
+    </style>
+</head>
+<body>
+    <div class="container">
+        <h2>مدیریت ARTAX</h2>
+        <div id="toast" class="toast"></div>
+        <div id="loginSection" class="card">
+            <h3>ورود مدیر</h3>
+            <input type="email" id="loginEmail" placeholder="ایمیل مدیر">
+            <input type="password" id="loginPassword" placeholder="رمز عبور">
+            <button id="loginBtn" class="btn-main" onclick="login()">ورود به سیستم</button>
+        </div>
+        <div id="dashboardSection" style="display: none;">
+            <div class="card">
+                <h3>ایجاد مشتری جدید</h3>
+                <input type="email" id="newEmail" placeholder="ایمیل مشتری">
+                <input type="password" id="newPassword" placeholder="رمز عبور مشتری">
+                <button id="createBtn" class="btn-main" onclick="createUser()">ساخت کاربر جدید</button>
+            </div>
+            <div class="card">
+                <h3>لیست مشتریان</h3>
+                <div class="search-box">
+                    <input type="text" id="searchInput" placeholder="جستجوی ایمیل مشتری..." onkeyup="searchUsers()">
+                </div>
+                <div id="userList"></div>
+            </div>
+        </div>
+    </div>
+</body>
+</html>
