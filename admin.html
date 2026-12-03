@@ -1,231 +1,469 @@
-<!DOCTYPE html>
+
+<!doctype html>
 <html lang="fa" dir="rtl">
 <head>
-    <meta charset="UTF-8">
-    <meta name="viewport" content="width=device-width, initial-scale=1.0">
-    <title>پنل مدیریت ARTAX</title>
-    <script type="module">
-        import { Client, Account, Databases, Functions } from 'https://cdn.jsdelivr.net/npm/appwrite@14.0.1/+esm';
-
-        const client = new Client()
-            .setEndpoint('https://fra.cloud.appwrite.io/v1')
-            .setProject('6b0d824a0000a76ae06e');
-
-        const account = new Account(client);
-        const databases = new Databases(client);
-        const functions = new Functions(client);
-        
-        let allUsers = []; 
-
-        window.login = async () => {
-            const btn = document.getElementById('loginBtn');
-            btn.innerText = 'در حال ورود...';
-            const email = document.getElementById('loginEmail').value;
-            const password = document.getElementById('loginPassword').value;
-            try {
-                // 🔥 پاک کردن سشن قبلی برای جلوگیری از خطا
-                try { await account.deleteSession('current'); } catch (e) {}
-                
-                const session = await account.createEmailPasswordSession(email, password);
-                const userDoc = await databases.getDocument('6b0d839a00130119e55e', 'User', session.userId);
-                
-                if (userDoc.role !== 'admin') {
-                    await account.deleteSession('current');
-                    showToast('شما دسترسی مدیریتی ندارید.', 'error');
-                    btn.innerText = 'ورود به سیستم';
-                    return;
-                }
-                
-                document.getElementById('loginSection').style.display = 'none';
-                document.getElementById('dashboardSection').style.display = 'block';
-                loadUsers();
-            } catch (error) {
-                showToast('خطا در ورود: ' + error.message, 'error');
-                btn.innerText = 'ورود به سیستم';
-            }
-        };
-
-        window.loadUsers = async () => {
-            const listDiv = document.getElementById('userList');
-            listDiv.innerHTML = '<div class="loading">در حال دریافت لیست...</div>';
-            try {
-                const execution = await functions.createExecution('6b0ed5b70014b926dd9d', JSON.stringify({ action: 'getAllUsers' }));
-                const result = JSON.parse(execution.responseBody);
-                if (!result.success) throw new Error(result.error);
-                
-                allUsers = result.users;
-                renderUsers(allUsers);
-            } catch (error) {
-                listDiv.innerHTML = `<div class="error">خطا: ${error.message}</div>`;
-            }
-        };
-
-        window.renderUsers = (users) => {
-            const listDiv = document.getElementById('userList');
-            if (users.length === 0) {
-                listDiv.innerHTML = '<div class="empty">هیچ کاربری یافت نشد.</div>';
-                return;
-            }
-            
-            listDiv.innerHTML = '';
-            users.forEach(user => {
-                const statusClass = user.isActive ? 'status-active' : 'status-inactive';
-                const statusText = user.isActive ? 'فعال' : 'غیرفعال';
-                const btnText = user.isActive ? 'غیرفعال کردن' : 'فعال کردن';
-                const btnClass = user.isActive ? 'btn-danger' : 'btn-success';
-                
-                const uniqueLink = `https://m43821751-dot.github.io/artax-backend/ARTAX_PRO_FINAL.html?uid=${user.$id}`;
-
-                listDiv.innerHTML += `
-                    <div class="user-card">
-                        <div class="user-info">
-                            <strong>${user.email || user.$id}</strong>
-                            <span class="status ${statusClass}">${statusText}</span>
-                        </div>
-                        <div class="user-actions">
-                            <button class="btn ${btnClass}" onclick="toggleUser('${user.$id}')">${btnText}</button>
-                            <button class="btn btn-copy" onclick="copyLink('${uniqueLink}')">کپی لینک</button>
-                            <button class="btn btn-delete" onclick="deleteUser('${user.$id}')">حذف</button>
-                        </div>
-                    </div>
-                `;
-            });
-        };
-
-        window.searchUsers = () => {
-            const query = document.getElementById('searchInput').value.toLowerCase();
-            const filtered = allUsers.filter(u => (u.email || u.$id).toLowerCase().includes(query));
-            renderUsers(filtered);
-        };
-
-        window.createUser = async () => {
-            const email = document.getElementById('newEmail').value;
-            const password = document.getElementById('newPassword').value;
-            if(!email || !password) return showToast('ایمیل و رمز عبور الزامی است', 'error');
-            
-            const btn = document.getElementById('createBtn');
-            btn.innerText = 'در حال ساخت...';
-            
-            try {
-                const execution = await functions.createExecution('6b0ed5b70014b926dd9d', JSON.stringify({ action: 'createUser', email, password }));
-                const result = JSON.parse(execution.responseBody);
-                if (result.success) {
-                    showToast('کاربر با موفقیت ساخته شد!', 'success');
-                    document.getElementById('newEmail').value = '';
-                    document.getElementById('newPassword').value = '';
-                    loadUsers();
-                } else {
-                    showToast('خطا: ' + result.error, 'error');
-                }
-            } catch (error) {
-                showToast('خطا در ارتباط با سرور', 'error');
-            }
-            btn.innerText = 'ساخت کاربر جدید';
-        };
-
-        window.toggleUser = async (userId) => {
-            try {
-                const execution = await functions.createExecution('6b0ed5b70014b926dd9d', JSON.stringify({ action: 'toggleUser', userId }));
-                const result = JSON.parse(execution.responseBody);
-                if (result.success) {
-                    loadUsers();
-                } else {
-                    showToast('خطا: ' + result.error, 'error');
-                }
-            } catch (error) {
-                showToast('خطا در ارتباط با سرور', 'error');
-            }
-        };
-
-        window.deleteUser = async (userId) => {
-            if (!confirm('آیا از حذف کامل این کاربر مطمئن هستید؟ این عمل غیرقابل بازگشت است.')) return;
-            try {
-                const execution = await functions.createExecution('6b0ed5b70014b926dd9d', JSON.stringify({ action: 'deleteUser', userId }));
-                const result = JSON.parse(execution.responseBody);
-                if (result.success) {
-                    showToast('کاربر حذف شد', 'success');
-                    loadUsers();
-                } else {
-                    showToast('خطا: ' + result.error, 'error');
-                }
-            } catch (error) {
-                showToast('خطا در ارتباط با سرور', 'error');
-            }
-        };
-
-        window.copyLink = (text) => {
-            navigator.clipboard.writeText(text).then(() => {
-                showToast('لینک اختصاصی کپی شد!', 'success');
-            }).catch(() => {
-                showToast('خطا در کپی لینک', 'error');
-            });
-        };
-
-        window.showToast = (message, type) => {
-            const toast = document.getElementById('toast');
-            toast.innerText = message;
-            toast.className = `toast show ${type}`;
-            setTimeout(() => { toast.className = toast.className.replace('show', ''); }, 3000);
-        };
-    </script>
-    <style>
-        @import url('https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;700&display=swap');
-        * { box-sizing: border-box; font-family: 'Vazirmatn', Tahoma, sans-serif; }
-        body { background: #12121a; color: #fff; margin: 0; padding: 20px; min-height: 100vh; }
-        .container { max-width: 600px; margin: 0 auto; }
-        .card { background: #1e1e28; padding: 20px; border-radius: 12px; margin-bottom: 20px; box-shadow: 0 4px 15px rgba(0,0,0,0.3); border: 1px solid #2a2a35; }
-        h2, h3 { text-align: center; margin-top: 0; color: #fff; }
-        input { width: 100%; padding: 12px; margin: 8px 0; border-radius: 8px; border: 1px solid #3a3a45; background: #12121a; color: #fff; font-size: 14px; transition: 0.3s; }
-        input:focus { outline: none; border-color: #ff0055; }
-        .btn-main { width: 100%; padding: 12px; border-radius: 8px; border: none; background: #ff0055; color: #fff; font-weight: bold; font-size: 16px; cursor: pointer; transition: 0.3s; margin-top: 10px; }
-        .btn-main:hover { background: #e0004b; }
-        .search-box { margin-bottom: 15px; }
-        .user-card { background: #2a2a35; padding: 15px; border-radius: 10px; margin-bottom: 12px; display: flex; flex-direction: column; gap: 10px; }
-        .user-info { display: flex; justify-content: space-between; align-items: center; border-bottom: 1px solid #3a3a45; padding-bottom: 10px; }
-        .user-info strong { font-size: 14px; direction: ltr; text-align: left; }
-        .status { font-size: 12px; padding: 3px 8px; border-radius: 20px; }
-        .status-active { background: rgba(76, 217, 100, 0.2); color: #4cd964; }
-        .status-inactive { background: rgba(255, 59, 48, 0.2); color: #ff3b30; }
-        .user-actions { display: flex; gap: 8px; flex-wrap: wrap; }
-        .btn { padding: 8px 12px; border-radius: 6px; border: none; font-size: 12px; cursor: pointer; transition: 0.3s; flex: 1; }
-        .btn-success { background: #4cd964; color: #000; }
-        .btn-danger { background: #ff3b30; color: #fff; }
-        .btn-copy { background: #007aff; color: #fff; }
-        .btn-delete { background: #3a3a45; color: #ff3b30; }
-        .btn:hover { opacity: 0.8; }
-        .loading, .empty, .error { text-align: center; padding: 20px; color: #888; }
-        .error { color: #ff3b30; }
-        .toast { visibility: hidden; min-width: 250px; background-color: #333; color: #fff; text-align: center; border-radius: 8px; padding: 15px; position: fixed; z-index: 1000; left: 50%; bottom: 30px; transform: translateX(-50%); font-size: 14px; opacity: 0; transition: opacity 0.3s, bottom 0.3s; }
-        .toast.show { visibility: visible; opacity: 1; bottom: 50px; }
-        .toast.success { background-color: #4cd964; color: #000; }
-        .toast.error { background-color: #ff3b30; }
-    </style>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1,viewport-fit=cover">
+<meta name="theme-color" content="#10131c">
+<title>ARTAX | مرکز فرماندهی</title>
+<script src="https://cdn.jsdelivr.net/npm/appwrite@14.0.1"></script>
+<style>
+@import url('https://fonts.googleapis.com/css2?family=Vazirmatn:wght@400;500;600;700;800;900&display=swap');
+:root{--bg:#0b0e14;--panel:#131925;--panel2:#192232;--line:#273449;--txt:#edf3fb;--muted:#91a0b5;--gold:#d8b46a;--green:#42c99a;--red:#fa727e;--blue:#6caeff}
+*{box-sizing:border-box}
+body{margin:0;background:radial-gradient(ellipse at 80% 0%,#1b2537 0,transparent 42%),var(--bg);color:var(--txt);font-family:Vazirmatn,Tahoma,sans-serif;font-size:14px;line-height:1.8}
+button,input{font:inherit}
+button{cursor:pointer;border:1px solid var(--line);border-radius:11px;padding:10px 13px;background:var(--panel2);color:var(--txt)}
+button:disabled{opacity:.5;cursor:wait}
+.primary{background:linear-gradient(135deg,#d9b96f,#a77b35);color:#17130b;border:0;font-weight:800}
+.danger{color:#ff9da5;border-color:#70404a}
+.success{color:#8ce4c2;border-color:#326b59}
+.muted{color:var(--muted)}
+.hidden{display:none!important}
+.wrap{max-width:980px;margin:auto;padding:16px 13px 60px}
+.top{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 2px 20px}
+.brand{font-size:23px;font-weight:900;letter-spacing:2px}
+.brand small{display:block;letter-spacing:0;font-size:10px;color:var(--muted);font-weight:500}
+.tag{border:1px solid #665331;color:var(--gold);background:#292215;padding:4px 10px;border-radius:99px;font-size:11px}
+.card{background:linear-gradient(145deg,#161f2e,#111824);border:1px solid var(--line);border-radius:17px;padding:16px;margin-bottom:13px;box-shadow:0 12px 30px #0002}
+.login{max-width:430px;margin:9vh auto 0}
+.login h1{font-size:20px;margin:0 0 6px}
+.field{margin:12px 0}
+.field label{display:block;color:var(--muted);font-size:12px;margin-bottom:5px}
+.field input{width:100%;padding:12px;border:1px solid var(--line);border-radius:10px;background:#0b111b;color:white;direction:ltr;text-align:left;outline:none}
+.field input:focus{border-color:var(--gold)}
+.wide{width:100%}
+.grid{display:grid;grid-template-columns:repeat(4,minmax(0,1fr));gap:10px}
+.metric{padding:14px;background:#0e1622;border:1px solid var(--line);border-radius:13px}
+.metric span{display:block;font-size:11px;color:var(--muted)}
+.metric b{font-size:22px;display:block;margin-top:3px}
+.head{display:flex;align-items:center;justify-content:space-between;gap:10px;margin-bottom:12px}
+.head h2{font-size:16px;margin:0}
+.actions{display:flex;gap:8px;flex-wrap:wrap}
+.actions>*{flex:1}
+.search{width:100%;padding:11px;background:#0b111b;border:1px solid var(--line);border-radius:10px;color:white;margin-bottom:12px}
+.user{background:#0e1622;border:1px solid var(--line);border-radius:13px;padding:13px;margin:9px 0}
+.userline{display:flex;justify-content:space-between;gap:10px;align-items:center;flex-wrap:wrap}
+.email{direction:ltr;text-align:left;overflow-wrap:anywhere;font-weight:700}
+.status{font-size:11px;padding:3px 9px;border-radius:99px}
+.on{color:#83e3bd;background:#10382e}
+.off{color:#ff9da5;background:#40222a}
+.useractions{display:flex;gap:7px;flex-wrap:wrap;margin-top:10px}
+.useractions button{font-size:12px;flex:1}
+.notice{font-size:12px;color:#e5c98d;background:#2c2518;border:1px solid #5b4929;padding:12px;border-radius:11px}
+.error{color:#ff9da5}
+.empty{text-align:center;padding:22px;color:var(--muted)}
+.foot{text-align:center;color:#66758a;font-size:10px;margin-top:25px}
+#toast{position:fixed;bottom:18px;left:50%;transform:translateX(-50%);background:#e2c17c;color:#17130b;padding:9px 17px;border-radius:99px;font-weight:700;opacity:0;pointer-events:none;transition:.2s;z-index:20;max-width:90%;text-align:center}
+#toast.show{opacity:1}
+.tabs{display:flex;gap:7px;overflow:auto;margin:0 0 12px}
+.tabs button{white-space:nowrap;font-size:12px}
+.tabs button.active{border-color:var(--gold);color:var(--gold)}
+.history{font-size:12px;border-bottom:1px solid var(--line);padding:8px 0}
+.history:last-child{border:0}
+@media(max-width:620px){
+.grid{grid-template-columns:repeat(2,minmax(0,1fr))}
+.metric b{font-size:19px}
+.wrap{padding:10px 10px 45px}
+.login{margin-top:7vh}
+.top{padding-bottom:14px}
+}
+</style>
 </head>
 <body>
-    <div class="container">
-        <h2>مدیریت ARTAX</h2>
-        <div id="toast" class="toast"></div>
-        <div id="loginSection" class="card">
-            <h3>ورود مدیر</h3>
-            <input type="email" id="loginEmail" placeholder="ایمیل مدیر">
-            <input type="password" id="loginPassword" placeholder="رمز عبور">
-            <button id="loginBtn" class="btn-main" onclick="login()">ورود به سیستم</button>
-        </div>
-        <div id="dashboardSection" style="display: none;">
-            <div class="card">
-                <h3>ایجاد مشتری جدید</h3>
-                <input type="email" id="newEmail" placeholder="ایمیل مشتری">
-                <input type="password" id="newPassword" placeholder="رمز عبور مشتری">
-                <button id="createBtn" class="btn-main" onclick="createUser()">ساخت کاربر جدید</button>
-            </div>
-            <div class="card">
-                <h3>لیست مشتریان</h3>
-                <div class="search-box">
-                    <input type="text" id="searchInput" placeholder="جستجوی ایمیل مشتری..." onkeyup="searchUsers()">
-                </div>
-                <div id="userList"></div>
-            </div>
-        </div>
-    </div>
+<div class="wrap">
+<header class="top">
+<div class="brand">ARTAX<small>ADMIN CONTROL CENTER</small></div>
+<span class="tag">مدیریت مرکزی</span>
+</header>
+
+<section id="loginView" class="card login">
+<h1>ورود مدیر ARTAX</h1>
+<p class="muted" style="font-size:12px;margin-top:0">برای ورود از حساب مدیر ثبت‌شده در Appwrite استفاده کنید.</p>
+<div class="field">
+<label for="email">ایمیل مدیر</label>
+<input id="email" type="email" autocomplete="username" placeholder="admin@example.com">
+</div>
+<div class="field">
+<label for="password">رمز عبور</label>
+<input id="password" type="password" autocomplete="current-password" placeholder="رمز عبور حساب مدیر">
+</div>
+<button id="loginBtn" class="primary wide">ورود امن به پنل</button>
+<p id="loginError" class="error" style="font-size:12px"></p>
+</section>
+
+<section id="appView" class="hidden">
+<div class="head">
+<div><b id="adminLabel">مدیر ARTAX</b><div class="muted" style="font-size:11px">نشست احراز هویت‌شده</div></div>
+<button id="logoutBtn" class="danger">خروج امن</button>
+</div>
+
+<div class="grid" style="margin-bottom:13px">
+<div class="metric"><span>کل حساب‌های دریافت‌شده</span><b id="mTotal">—</b></div>
+<div class="metric"><span>حساب‌های فعال</span><b id="mActive">—</b></div>
+<div class="metric"><span>حساب‌های غیرفعال</span><b id="mInactive">—</b></div>
+<div class="metric"><span>آخرین بروزرسانی</span><b id="mTime" style="font-size:13px">—</b></div>
+</div>
+
+<div class="tabs">
+<button class="active" data-tab="users">مشتریان</button>
+<button data-tab="create">ساخت مشتری</button>
+<button data-tab="history">تاریخچه مدیر</button>
+<button data-tab="projects">پروژه‌ها</button>
+</div>
+
+<div id="tab-users">
+<div class="card">
+<div class="head"><h2>مدیریت مشتریان</h2><button id="refreshBtn">↻ بروزرسانی</button></div>
+<input id="search" class="search" placeholder="جستجو بر اساس ایمیل یا شناسه..." autocomplete="off">
+<div id="users"><div class="empty">برای دریافت کاربران، بروزرسانی را بزنید.</div></div>
+</div>
+</div>
+
+<div id="tab-create" class="hidden">
+<div class="card">
+<h2 style="font-size:16px">ایجاد حساب مشتری</h2>
+<div class="field"><label for="newEmail">ایمیل مشتری</label><input id="newEmail" type="email" placeholder="customer@example.com"></div>
+<div class="field"><label for="newPassword">رمز اولیه (حداقل ۸ کاراکتر)</label><input id="newPassword" type="password" minlength="8" placeholder="رمز اولیه مشتری"></div>
+<button id="createBtn" class="primary wide">ساخت حساب مشتری</button>
+<p class="muted" style="font-size:11px">رمز اولیه را از مسیر امن به مشتری تحویل دهید. این پنل رمز را در تاریخچه ذخیره نمی‌کند.</p>
+</div>
+</div>
+
+<div id="tab-history" class="hidden">
+<div class="card">
+<div class="head"><h2>تاریخچه عملیات این مرورگر</h2><button id="clearHistory" class="danger">پاک‌سازی</button></div>
+<div id="historyList"></div>
+<p class="muted" style="font-size:11px">این تاریخچه فقط روی همین دستگاه ذخیره می‌شود و گزارش حسابرسی سمت سرور نیست.</p>
+</div>
+</div>
+
+<div id="tab-projects" class="hidden">
+<div class="card">
+<h2 style="font-size:16px">اطلاعات پروژه مشتریان</h2>
+<div class="notice">اتصال اطلاعات پروژه هنوز فعال نیست. نسخه فعلی ARTAX پروژه‌ها را در حافظه محلی دستگاه مشتری ذخیره می‌کند؛ بنابراین این پنل نمی‌تواند آن داده‌ها را از راه دور بخواند. برای فعال‌شدن این بخش باید ذخیره‌سازی ARTAX به دیتابیس Appwrite منتقل و دسترسی هر مشتری محدود به پروژه‌های خودش شود.</div>
+</div>
+</div>
+
+<div class="card">
+<div class="head"><h2>پشتیبان فهرست مشتریان</h2><button id="exportBtn">دریافت CSV</button></div>
+<p class="muted" style="font-size:11px;margin:0">فقط اطلاعاتی که سرویس مدیریت کاربران برمی‌گرداند صادر می‌شود؛ هیچ رمز عبوری در خروجی نیست.</p>
+</div>
+</section>
+
+<div class="foot">ARTAX ADMIN · کلید محرمانه سرور هرگز در این فایل قرار نمی‌گیرد</div>
+</div>
+<div id="toast"></div>
+
+<script>
+(()=>{
+'use strict';
+
+const {Client,Account,Functions}=window.Appwrite;
+
+const ENDPOINT='https://fra.cloud.appwrite.io/v1';
+const PROJECT_ID='6b0d824a0000a76ae06e';
+const ADMIN_ID='6b100361003922812506';
+const FUNCTION_ID='6b0ed5b70014b926dd9d';
+const APP_URL='https://m43821751-dot.github.io/artax-backend/ARTAX_PRO_FINAL.html';
+
+const client=new Client().setEndpoint(ENDPOINT).setProject(PROJECT_ID);
+const account=new Account(client);
+const functions=new Functions(client);
+
+const $=id=>document.getElementById(id);
+let users=[],admin=null;
+const historyKey='artax_admin_history_v1';
+
+function toast(msg){
+$('toast').textContent=msg;
+$('toast').classList.add('show');
+setTimeout(()=>$('toast').classList.remove('show'),2800);
+}
+
+function historyAdd(action,detail){
+try{
+let a=JSON.parse(localStorage.getItem(historyKey)||'[]');
+if(!Array.isArray(a))a=[];
+a.unshift({at:new Date().toISOString(),action,detail});
+localStorage.setItem(historyKey,JSON.stringify(a.slice(0,100)));
+renderHistory();
+}catch(e){console.warn('Local history unavailable',e)}
+}
+
+function showApp(){
+$('loginView').classList.add('hidden');
+$('appView').classList.remove('hidden');
+$('adminLabel').textContent=admin?.email||'مدیر ARTAX';
+}
+
+function showLogin(msg=''){
+$('appView').classList.add('hidden');
+$('loginView').classList.remove('hidden');
+$('loginError').textContent=msg;
+}
+
+async function verifyAdmin(){
+const u=await account.get();
+if(u.$id!==ADMIN_ID){
+await account.deleteSession('current').catch(()=>{});
+throw new Error('این حساب، شناسه مدیر مجاز ARTAX را ندارد.');
+}
+admin=u;
+return u;
+}
+
+async function callFunction(payload){
+// تابع سمت سرور باید شناسه کاربر فراخواننده را خودش بررسی کند.
+const ex=await functions.createExecution(FUNCTION_ID,JSON.stringify(payload),false);
+let result;
+try{
+result=JSON.parse(ex.responseBody||'{}');
+}catch{
+throw new Error('پاسخ Function قابل‌خواندن نیست؛ لاگ اجرای Appwrite را بررسی کنید.');
+}
+if(ex.status&&ex.status>=400)throw new Error(result.error||('خطای سرور '+ex.status));
+if(!result.success)throw new Error(result.error||'عملیات ناموفق بود.');
+return result;
+}
+
+async function login(){
+let email=$('email').value.trim();
+let password=$('password').value;
+if(!email||!password){
+showLogin('ایمیل و رمز عبور را وارد کنید.');
+return;
+}
+let b=$('loginBtn');
+b.disabled=true;
+b.textContent='در حال احراز هویت...';
+try{
+await account.createEmailPasswordSession(email,password);
+await verifyAdmin();
+showApp();
+await loadUsers();
+historyAdd('ورود مدیر',admin.email||admin.$id);
+}catch(e){
+showLogin(e.message||'ورود ناموفق بود.');
+}finally{
+b.disabled=false;
+b.textContent='ورود امن به پنل';
+}
+}
+
+async function loadUsers(){
+$('users').innerHTML='<div class="empty">در حال دریافت اطلاعات...</div>';
+try{
+let r=await callFunction({action:'getAllUsers'});
+users=Array.isArray(r.users)?r.users:[];
+renderUsers();
+$('mTotal').textContent=users.length.toLocaleString('fa-IR');
+$('mActive').textContent=users.filter(x=>x.isActive===true).length.toLocaleString('fa-IR');
+$('mInactive').textContent=users.filter(x=>x.isActive!==true).length.toLocaleString('fa-IR');
+$('mTime').textContent=new Date().toLocaleTimeString('fa-IR',{hour:'2-digit',minute:'2-digit'});
+historyAdd('دریافت فهرست مشتریان',users.length+' حساب');
+}catch(e){
+$('users').innerHTML='';
+let p=document.createElement('p');
+p.className='error';
+p.textContent='خطا در دریافت فهرست: '+e.message;
+$('users').appendChild(p);
+}
+}
+
+function renderUsers(){
+let q=$('search').value.trim().toLowerCase();
+let list=users.filter(u=>String(u.email||u.$id).toLowerCase().includes(q));
+$('users').innerHTML='';
+if(!list.length){
+$('users').innerHTML='<div class="empty">مشتری‌ای با این مشخصات پیدا نشد.</div>';
+return;
+}
+for(const u of list){
+let active=u.isActive===true;
+let card=document.createElement('div');
+card.className='user';
+let line=document.createElement('div');
+line.className='userline';
+let email=document.createElement('div');
+email.className='email';
+email.textContent=u.email||u.$id;
+let status=document.createElement('span');
+status.className='status '+(active?'on':'off');
+status.textContent=active?'فعال':'غیرفعال';
+line.append(email,status);
+let id=document.createElement('div');
+id.className='muted';
+id.style.cssText='font-size:10px;direction:ltr;text-align:left;margin-top:5px';
+id.textContent=u.$id;
+let actions=document.createElement('div');
+actions.className='useractions';
+
+const btn=(label,cls,fn)=>{
+let x=document.createElement('button');
+x.textContent=label;
+x.className=cls;
+x.onclick=fn;
+return x;
+};
+
+actions.append(
+btn(active?'غیرفعال‌سازی':'فعال‌سازی',active?'danger':'success',()=>toggleUser(u.$id)),
+btn('کپی لینک + شناسه','',()=>copyLink(APP_URL+'?uid='+encodeURIComponent(u.$id))),
+btn('حذف حساب','danger',()=>deleteUser(u.$id))
+);
+card.append(line,id,actions);
+$('users').appendChild(card);
+}
+}
+
+async function createUser(){
+let email=$('newEmail').value.trim();
+let password=$('newPassword').value;
+if(!email||!password)return toast('ایمیل و رمز عبور الزامی است.');
+if(password.length<8)return toast('رمز عبور باید حداقل ۸ کاراکتر باشد.');
+let b=$('createBtn');
+b.disabled=true;
+b.textContent='در حال ساخت...';
+try{
+await callFunction({action:'createUser',email,password});
+$('newEmail').value='';
+$('newPassword').value='';
+toast('حساب مشتری ساخته شد.');
+historyAdd('ساخت مشتری',email);
+await loadUsers();
+}catch(e){
+toast('خطا: '+e.message);
+}finally{
+b.disabled=false;
+b.textContent='ساخت حساب مشتری';
+}
+}
+
+async function toggleUser(id){
+try{
+await callFunction({action:'toggleUser',userId:id});
+historyAdd('تغییر وضعیت حساب',id);
+toast('وضعیت حساب تغییر کرد.');
+await loadUsers();
+}catch(e){
+toast('خطا: '+e.message);
+}
+}
+
+async function deleteUser(id){
+if(!confirm('حذف کامل این حساب غیرقابل بازگشت است. ادامه می‌دهید؟'))return;
+try{
+await callFunction({action:'deleteUser',userId:id});
+historyAdd('حذف حساب',id);
+toast('حساب حذف شد.');
+await loadUsers();
+}catch(e){
+toast('خطا: '+e.message);
+}
+}
+
+async function copyLink(text){
+try{
+if(navigator.clipboard&&isSecureContext){
+await navigator.clipboard.writeText(text);
+}else{
+let t=document.createElement('textarea');
+t.value=text;
+document.body.appendChild(t);
+t.select();
+let ok=document.execCommand('copy');
+t.remove();
+if(!ok)throw Error();
+}
+toast('لینک کپی شد.');
+}catch{
+prompt('لینک را کپی کنید:',text);
+}
+}
+
+function renderHistory(){
+let a=[];
+try{a=JSON.parse(localStorage.getItem(historyKey)||'[]')}catch{}
+$('historyList').innerHTML='';
+if(!a.length){
+$('historyList').innerHTML='<div class="empty">تاریخچه‌ای ثبت نشده است.</div>';
+return;
+}
+for(let x of a){
+let d=document.createElement('div');
+d.className='history';
+let b=document.createElement('b');
+b.textContent=x.action+' — ';
+let s=document.createElement('span');
+s.textContent=x.detail+' · '+new Date(x.at).toLocaleString('fa-IR');
+d.append(b,s);
+$('historyList').appendChild(d);
+}
+}
+
+function exportCSV(){
+let rows=[
+['email','user_id','is_active'],
+...users.map(u=>[
+u.email||'',
+u.$id||'',
+u.isActive===true?'true':'false'
+])
+];
+let csv='\ufeff'+rows.map(r=>r.map(v=>'"'+String(v).replace(/"/g,'""')+'"').join(',')).join('\r\n');
+let url=URL.createObjectURL(new Blob([csv],{type:'text/csv;charset=utf-8'}));
+let a=document.createElement('a');
+a.href=url;
+a.download='ARTAX-customers.csv';
+a.click();
+URL.revokeObjectURL(url);
+historyAdd('خروجی CSV',users.length+' حساب');
+}
+
+$('loginBtn').onclick=login;
+$('password').addEventListener('keydown',e=>{
+if(e.key==='Enter')login();
+});
+
+$('logoutBtn').onclick=async()=>{
+try{await account.deleteSession('current')}catch{}
+historyAdd('خروج مدیر',admin?.email||'');
+admin=null;
+showLogin('از حساب خارج شدید.');
+};
+
+$('refreshBtn').onclick=loadUsers;
+$('createBtn').onclick=createUser;
+$('search').oninput=renderUsers;
+$('exportBtn').onclick=exportCSV;
+
+$('clearHistory').onclick=()=>{
+if(confirm('تاریخچه محلی پاک شود؟')){
+localStorage.removeItem(historyKey);
+renderHistory();
+}
+};
+
+document.querySelectorAll('[data-tab]').forEach(b=>b.onclick=()=>{
+document.querySelectorAll('[data-tab]').forEach(x=>x.classList.toggle('active',x===b));
+['users','create','history','projects'].forEach(k=>
+$('tab-'+k).classList.toggle('hidden',k!==b.dataset.tab)
+);
+if(b.dataset.tab==='history')renderHistory();
+});
+
+(async()=>{
+try{
+await verifyAdmin();
+showApp();
+await loadUsers();
+}catch{
+showLogin();
+}
+})();
+
+})();
+</script>
 </body>
 </html>
